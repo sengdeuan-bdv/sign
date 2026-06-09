@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="lo">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ລະບົບເຊັນເອກະສານ PDF</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <!-- Add fontawesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        #pdf-container {
+            position: relative;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            background-color: white;
+            margin: 0 auto;
+            overflow: hidden; /* To keep signature inside */
+        }
+        #pdf-render {
+            display: block; /* Remove bottom margin/gap */
+        }
+        .signature-overlay {
+            position: absolute;
+            cursor: move;
+            border: 2px dashed transparent;
+            user-select: none;
+            touch-action: none; /* For better mobile handling */
+        }
+        .signature-overlay:hover, .signature-overlay.active {
+            border-color: #3b82f6;
+        }
+        .signature-overlay img {
+            width: 100%;
+            height: 100%;
+            display: block;
+            pointer-events: none; /* Let the container handle drag events */
+            /* Add mix-blend-mode to make white background of signature image transparent-ish if possible */
+            mix-blend-mode: multiply; 
+        }
+        .resize-handle {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            background-color: #3b82f6;
+            border-radius: 50%;
+            bottom: -6px;
+            right: -6px;
+            cursor: nwse-resize;
+            display: none;
+        }
+        .signature-overlay.active .resize-handle {
+            display: block;
+        }
+        .delete-btn {
+            position: absolute;
+            top: -12px;
+            right: -12px;
+            background: #ef4444;
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 12px;
+            display: none;
+        }
+        .signature-overlay.active .delete-btn {
+            display: flex;
+        }
+        
+        /* Checkered background for preview */
+        .checkered-bg {
+            background-color: #ffffff;
+            background-image: 
+                linear-gradient(45deg, #e5e7eb 25%, transparent 25%, transparent 75%, #e5e7eb 75%, #e5e7eb), 
+                linear-gradient(45deg, #e5e7eb 25%, transparent 25%, transparent 75%, #e5e7eb 75%, #e5e7eb);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
+        }
+
+        /* Custom scrollbar for better look */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col h-screen">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm py-4 px-6 z-10 relative">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
+            <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                <i class="fa-solid fa-file-signature text-blue-600"></i> PDF Signer
+            </h1>
+            
+            <div class="flex items-center gap-3">
+                <!-- Upload PDF Button -->
+                <div class="relative">
+                    <input type="file" id="upload-pdf" accept="application/pdf" class="hidden">
+                    <label for="upload-pdf" class="cursor-pointer bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2">
+                        <i class="fa-solid fa-upload"></i> ເລືອກໄຟລ໌ PDF
+                    </label>
+                </div>
+                
+                <!-- Tools Container (hidden initially) -->
+                <div id="tools-container" class="hidden flex items-center gap-2 border-l pl-3 border-gray-300 flex-wrap">
+                     <!-- Upload Signature Option (Optional) -->
+                     <input type="file" id="upload-signature" accept="image/*" class="hidden">
+                     
+                     <button id="add-provided-signature-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-file-signature"></i> ອັບໂຫຼດລາຍເຊັນໃໝ່
+                    </button>
+
+                    <!-- Button for Embedded Signature -->
+                    <button id="use-embedded-signature-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-pen-nib"></i> ລາຍເຊັນທີ່ມີແລ້ວ
+                    </button>
+
+                    <!-- New Button for Adding Date -->
+                    <button id="add-date-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-calendar-days"></i> ເພີ່ມວັນທີ
+                    </button>
+
+                    <button id="export-btn" class="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-download"></i> ບັນທຶກ & ດາວໂຫຼດ
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 overflow-auto p-4 sm:p-8 flex justify-center items-start bg-gray-100 relative">
+        <!-- Initial State / Empty State -->
+        <div id="empty-state" class="flex flex-col items-center justify-center h-full w-full max-w-md text-center mt-20">
+            <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 w-full">
+                <div class="w-20 h-20 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl">
+                    <i class="fa-solid fa-file-pdf"></i>
+                </div>
+                <h2 class="text-xl font-semibold text-gray-800 mb-2">ຍັງບໍ່ມີເອກະສານ</h2>
+                <p class="text-gray-500 mb-6">ກະລຸນາອັບໂຫຼດໄຟລ໌ PDF ເພື່ອເລີ່ມຕົ້ນການເຊັນເອກະສານຂອງທ່ານ.</p>
+                <label for="upload-pdf" class="cursor-pointer inline-flex bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-6 rounded-lg shadow transition items-center gap-2">
+                    ອັບໂຫຼດໄຟລ໌ດຽວນີ້
+                </label>
+            </div>
+        </div>
+
+        <!-- PDF Viewer Container -->
+        <div id="viewer-wrapper" class="hidden flex flex-col items-center pb-20 w-full">
+            <!-- Pagination Controls -->
+            <div class="flex items-center gap-4 bg-white px-4 py-2 rounded-full shadow-sm mb-4 sticky top-4 z-20">
+                <button id="prev-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed p-1">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <span class="text-sm font-medium text-gray-700">ໜ້າ <span id="page-num">0</span> ຈາກ <span id="page-count">0</span></span>
+                <button id="next-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed p-1">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+
+            <!-- The Canvas and Overlays -->
+            <div id="pdf-container">
+                <canvas id="pdf-render"></canvas>
+                <!-- Signatures will be appended here -->
+            </div>
+        </div>
+
+        <!-- Loading Overlay -->
+        <div id="loading-overlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
+            <div class="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-blue-600 mb-4"></div>
+            <p id="loading-text" class="text-lg font-medium text-gray-700">ກຳລັງປະມວນຜົນ...</p>
+        </div>
+
+        <!-- Signature Preview Modal -->
+        <div id="preview-modal" class="hidden absolute inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transform transition-all">
+                <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                    <h3 class="text-lg font-bold text-gray-800">ຕົວຢ່າງລາຍເຊັນທີ່ລຶບພື້ນຫຼັງແລ້ວ</h3>
+                    <button id="close-modal-x" class="text-gray-400 hover:text-gray-600">
+                        <i class="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 flex justify-center items-center checkered-bg min-h-[250px] relative">
+                    <img id="preview-img" class="max-w-full max-h-[200px] object-contain drop-shadow-md" />
+                </div>
+                <div class="p-4 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
+                    <button id="cancel-preview-btn" class="px-5 py-2.5 text-gray-700 font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
+                    <button id="confirm-preview-btn" class="px-5 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ນຳໃຊ້ລາຍເຊັນນີ້</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Date Settings Modal -->
+        <div id="date-modal" class="hidden absolute inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl max-w-sm w-full overflow-hidden transform transition-all">
+                <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                    <h3 class="text-lg font-bold text-gray-800">ຕັ້ງຄ່າວັນທີ</h3>
+                    <button id="close-date-modal-x" class="text-gray-400 hover:text-gray-600">
+                        <i class="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">ຮູບແບບວັນທີ ຫຼື ຂໍ້ຄວາມ</label>
+                        <input type="text" id="date-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-800 font-semibold" placeholder="ຕົວຢ່າງ: 09/06/2026">
+                    </div>
+                    <div class="space-y-2">
+                        <p class="text-xs text-gray-500 font-medium">ເລືອກຮູບແບບດ່ວນ:</p>
+                        <div class="flex flex-col gap-2">
+                            <button id="btn-format-num" class="text-left text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 px-3 rounded-lg transition font-medium">
+                                09/06/2026
+                            </button>
+                            <button id="btn-format-text" class="text-left text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 px-3 rounded-lg transition font-medium">
+                                09 ມิຖຸນາ 2026
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="p-4 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
+                    <button id="cancel-date-btn" class="px-4 py-2 text-gray-700 font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
+                    <button id="confirm-date-btn" class="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ເພີ່ມວັນທີ</button>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // Setup pdf.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        // --- State Variables ---
+        let pdfDoc = null;
+        let pageNum = 1;
+        let pageIsRendering = false;
+        let pageNumIsPending = null;
+        let scale = 1.5; // Scale for rendering quality
+        let currentPdfBytes = null; // Store original PDF data
+        let pdfViewport = null;
+        let originalFileName = "document.pdf";
+        
+        // Let's create a temporary placeholder signature data URI (a simple squiggle) 
+        // just in case the user doesn't want to re-upload the image immediately.
+        const defaultSignatureDataURI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMTAwIj48cGF0aCBkPSJNMTAgNTBRMzAgMTAgNTAgNTBUOTAgNTBUMTMwIDUwVDE3MCA1MCIgc3Ryb2tlPSJibHVlIiBzdHJva2Utd2lkdGg9IjIiIGZpbGw9Im5vbmUiLz48L3N2Zz4=";
+        
+        // --- ຝັງລາຍເຊັນ (EMBEDDED SIGNATURE) ---
+        // ຖ້າຕ້ອງການຝັງລາຍເຊັນຂອງທ່ານເອງ, ໃຫ້ແປງຮູບລາຍເຊັນເປັນ Base64 ແລ້ວເອົາມາແທນທີ່ຂໍ້ຄວາມໃນເຄື່ອງໝາຍ "" ລຸ່ມນີ້
+        // ປ່ຽນມາໃຊ້ລາຍເຊັນດຽວກັນກັບຕົວຢ່າງ (ເສັ້ນຢັກໆສີຟ້າ) ຕາມທີ່ຜູ້ໃຊ້ຕ້ອງການ
+        const EMBEDDED_SIGNATURE = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200'%3E%3Cpath d='M30,130 C80,120 150,70 280,30' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M20,165 C50,155 70,100 110,110 C130,115 140,130 160,120 C180,110 220,100 250,120 C270,135 260,160 220,175 C180,190 140,180 140,140' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M90,170 L105,140 L120,165' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M160,170 C160,150 170,140 200,145' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M330,155 L345,145' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E";
+
+        let userSignatureSrc = defaultSignatureDataURI;
+
+        const canvas = document.getElementById('pdf-render');
+        const ctx = canvas.getContext('2d');
+        const pdfContainer = document.getElementById('pdf-container');
+        
+        // --- DOM Elements ---
+        const uploadPdfInput = document.getElementById('upload-pdf');
+        const uploadSignatureInput = document.getElementById('upload-signature');
+        const addProvidedBtn = document.getElementById('add-provided-signature-btn');
+        const useEmbeddedBtn = document.getElementById('use-embedded-signature-btn');
+        const addDateBtn = document.getElementById('add-date-btn');
+        const exportBtn = document.getElementById('export-btn');
+        const prevPageBtn = document.getElementById('prev-page');
+        const nextPageBtn = document.getElementById('next-page');
+        const emptyState = document.getElementById('empty-state');
+        const viewerWrapper = document.getElementById('viewer-wrapper');
+        const toolsContainer = document.getElementById('tools-container');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingText = document.getElementById('loading-text');
+        
+        // Date Modal Elements
+        const dateModal = document.getElementById('date-modal');
+        const dateInput = document.getElementById('date-input');
+        const btnFormatNum = document.getElementById('btn-format-num');
+        const btnFormatText = document.getElementById('btn-format-text');
+        const confirmDateBtn = document.getElementById('confirm-date-btn');
+        const cancelDateBtn = document.getElementById('cancel-date-btn');
+        const closeDateModalX = document.getElementById('close-date-modal-x');
+
+        // Store active signatures data
+        // Format: { id: string, page: number, x: number, y: number, width: number, height: number, src: string, element: HTMLElement }
+        let signatures = [];
+        let draggedSignature = null;
+        let resizingSignature = null;
+        let activeSignatureId = null;
+        let tempSignatureSrc = null; // Store signature temporarily for preview
+
+        // --- PDF Rendering Functions ---
+        
+        // Render the page
+        const renderPage = (num) => {
+            pageIsRendering = true;
+
+            // Get page
+            pdfDoc.getPage(num).then(page => {
+                // Calculate scale to fit screen width on mobile, or use default scale
+                let renderScale = scale;
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                const screenWidth = window.innerWidth - 32; // minus padding
+                
+                if (screenWidth < unscaledViewport.width) {
+                    renderScale = screenWidth / unscaledViewport.width;
+                }
+                
+                const viewport = page.getViewport({ scale: renderScale });
+                pdfViewport = viewport; // Save for coordinate translation later
+
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+                
+                pdfContainer.style.width = `${viewport.width}px`;
+                pdfContainer.style.height = `${viewport.height}px`;
+
+                const renderCtx = {
+                    canvasContext: ctx,
+                    viewport: viewport
+                };
+
+                page.render(renderCtx).promise.then(() => {
+                    pageIsRendering = false;
+                    if (pageNumIsPending !== null) {
+                        renderPage(pageNumIsPending);
+                        pageNumIsPending = null;
+                    }
+                    
+                    // Show signatures for this page, hide others
+                    updateSignaturesVisibility();
+                });
+
+                // Output current page
+                document.getElementById('page-num').textContent = num;
+            });
+        };
+
+        // Check for pages pending
+        const queueRenderPage = (num) => {
+            if (pageIsRendering) {
+                pageNumIsPending = num;
+            } else {
+                renderPage(num);
+            }
+        };
+
+        // Show Prev Page
+        const showPrevPage = () => {
+            if (pageNum <= 1) return;
+            pageNum--;
+            queueRenderPage(pageNum);
+            updatePaginationButtons();
+        };
+
+        // Show Next Page
+        const showNextPage = () => {
+            if (pageNum >= pdfDoc.numPages) return;
+            pageNum++;
+            queueRenderPage(pageNum);
+            updatePaginationButtons();
+        };
+        
+        const updatePaginationButtons = () => {
+            prevPageBtn.disabled = pageNum <= 1;
+            nextPageBtn.disabled = pageNum >= pdfDoc.numPages;
+        };
+
+        // Get Document
+        const loadPdf = (arrayBuffer) => {
+            showLoading("ກຳລັງໂຫຼດ PDF...");
+            
+            pdfjsLib.getDocument({ data: arrayBuffer }).promise.then(pdfDoc_ => {
+                pdfDoc = pdfDoc_;
+                document.getElementById('page-count').textContent = pdfDoc.numPages;
+                
+                pageNum = 1;
+                renderPage(pageNum);
+                
+                // UI changes
+                emptyState.classList.add('hidden');
+                viewerWrapper.classList.remove('hidden');
+                toolsContainer.classList.remove('hidden');
+                updatePaginationButtons();
+                
+                hideLoading();
+            }).catch(err => {
+                console.error(err);
+                hideLoading();
+                alert("ເກີດຂໍ້ຜິດພາດໃນການອ່ານໄຟລ໌ PDF.");
+            });
+        };
+
+        // --- Helper: Convert any Image/SVG to transparent PNG via Canvas ---
+        function imageToPngDataUrl(imageSrc) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    // Use a higher multiplier to keep high DPI elements crisp
+                    canvas.width = img.naturalWidth || 400;
+                    canvas.height = img.naturalHeight || 200;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL('image/png'));
+                };
+                img.onerror = () => {
+                    resolve(imageSrc); // Fallback
+                };
+                img.src = imageSrc;
+            });
+        }
+
+        // --- Helper: Create SVG image dynamically from Date text ---
+        function generateDateSvg(text) {
+            const width = 250;
+            const height = 60;
+            const svg = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+                    <text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Noto Sans Lao', sans-serif" font-size="20" font-weight="bold" fill="#0f172a">
+                        ${text}
+                    </text>
+                </svg>
+            `;
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.trim());
+        }
+
+        // --- Signature Interaction Handling ---
+        
+        function addSignatureToPage(imgSrc) {
+            if (!pdfDoc) return;
+            
+            const id = 'sig_' + Date.now();
+            
+            // Create container
+            const sigDiv = document.createElement('div');
+            sigDiv.className = 'signature-overlay active';
+            sigDiv.id = id;
+            
+            // Default size and position (center of current view)
+            const width = 150;
+            const height = 75; // Roughly 2:1 aspect ratio
+            const x = (canvas.width / 2) - (width / 2);
+            const y = (canvas.height / 2) - (height / 2);
+            
+            sigDiv.style.left = `${x}px`;
+            sigDiv.style.top = `${y}px`;
+            sigDiv.style.width = `${width}px`;
+            sigDiv.style.height = `${height}px`;
+            
+            // Add image
+            const img = document.createElement('img');
+            img.src = imgSrc;
+            img.draggable = false;
+            sigDiv.appendChild(img);
+            
+            // Add resize handle
+            const resizer = document.createElement('div');
+            resizer.className = 'resize-handle';
+            sigDiv.appendChild(resizer);
+            
+            // Add delete button
+            const delBtn = document.createElement('div');
+            delBtn.className = 'delete-btn';
+            delBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            delBtn.onclick = function(e) {
+                e.stopPropagation();
+                deleteSignature(id);
+            };
+            sigDiv.appendChild(delBtn);
+            
+            // Event Listeners for dragging/interaction
+            setupSignatureEvents(sigDiv, resizer);
+            
+            pdfContainer.appendChild(sigDiv);
+            
+            // Save state
+            signatures.push({
+                id: id,
+                page: pageNum,
+                src: imgSrc,
+                element: sigDiv
+            });
+            
+            setActiveSignature(id);
+        }
+
+        function setupSignatureEvents(sigDiv, resizer) {
+            let isDragging = false;
+            let isResizing = false;
+            let startX, startY, startWidth, startHeight, startLeft, startTop;
+
+            // Touch support
+            const getClientX = (e) => e.touches ? e.touches[0].clientX : e.clientX;
+            const getClientY = (e) => e.touches ? e.touches[0].clientY : e.clientY;
+
+            // Activate on click/touch
+            const activate = (e) => {
+                setActiveSignature(sigDiv.id);
+            };
+
+            sigDiv.addEventListener('mousedown', activate);
+            sigDiv.addEventListener('touchstart', activate, {passive: false});
+
+            // Dragging
+            const onDragStart = (e) => {
+                if (e.target === resizer || e.target.closest('.delete-btn')) return;
+                e.preventDefault();
+                isDragging = true;
+                draggedSignature = sigDiv;
+                
+                const rect = pdfContainer.getBoundingClientRect();
+                startX = getClientX(e);
+                startY = getClientY(e);
+                startLeft = parseFloat(sigDiv.style.left) || 0;
+                startTop = parseFloat(sigDiv.style.top) || 0;
+            };
+
+            sigDiv.addEventListener('mousedown', onDragStart);
+            sigDiv.addEventListener('touchstart', onDragStart, {passive: false});
+
+            // Resizing
+            const onResizeStart = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                isResizing = true;
+                resizingSignature = sigDiv;
+                
+                startX = getClientX(e);
+                startY = getClientY(e);
+                startWidth = parseFloat(sigDiv.style.width);
+                startHeight = parseFloat(sigDiv.style.height);
+            };
+
+            resizer.addEventListener('mousedown', onResizeStart);
+            resizer.addEventListener('touchstart', onResizeStart, {passive: false});
+
+            // Handle move (attached to document to catch movements outside element)
+            const onMove = (e) => {
+                if (isDragging && draggedSignature === sigDiv) {
+                    const dx = getClientX(e) - startX;
+                    const dy = getClientY(e) - startY;
+                    
+                    let newLeft = startLeft + dx;
+                    let newTop = startTop + dy;
+                    
+                    // Boundaries
+                    const containerRect = pdfContainer.getBoundingClientRect();
+                    const sigWidth = parseFloat(sigDiv.style.width);
+                    const sigHeight = parseFloat(sigDiv.style.height);
+                    
+                    newLeft = Math.max(0, Math.min(newLeft, containerRect.width - sigWidth));
+                    newTop = Math.max(0, Math.min(newTop, containerRect.height - sigHeight));
+
+                    sigDiv.style.left = `${newLeft}px`;
+                    sigDiv.style.top = `${newTop}px`;
+                } 
+                else if (isResizing && resizingSignature === sigDiv) {
+                    const dx = getClientX(e) - startX;
+                    const dy = getClientY(e) - startY;
+                    
+                    let newWidth = Math.max(50, startWidth + dx);
+                    let newHeight = Math.max(25, startHeight + dy);
+
+                    sigDiv.style.width = `${newWidth}px`;
+                    sigDiv.style.height = `${newHeight}px`;
+                }
+            };
+
+            const onUp = () => {
+                isDragging = false;
+                isResizing = false;
+                draggedSignature = null;
+                resizingSignature = null;
+            };
+
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+            document.addEventListener('touchmove', onMove, {passive: false});
+            document.addEventListener('touchend', onUp);
+        }
+
+        function setActiveSignature(id) {
+            activeSignatureId = id;
+            document.querySelectorAll('.signature-overlay').forEach(el => {
+                if (el.id === id) {
+                    el.classList.add('active');
+                } else {
+                    el.classList.remove('active');
+                }
+            });
+        }
+
+        function deleteSignature(id) {
+            const el = document.getElementById(id);
+            if (el) {
+                el.remove();
+            }
+            signatures = signatures.filter(sig => sig.id !== id);
+            activeSignatureId = null;
+        }
+
+        function updateSignaturesVisibility() {
+            signatures.forEach(sig => {
+                if (sig.page === pageNum) {
+                    sig.element.style.display = 'block';
+                } else {
+                    sig.element.style.display = 'none';
+                }
+            });
+        }
+
+        // Deselect when clicking outside
+        pdfContainer.addEventListener('mousedown', (e) => {
+            if (e.target === pdfContainer || e.target === canvas) {
+                setActiveSignature(null);
+            }
+        });
+        pdfContainer.addEventListener('touchstart', (e) => {
+            if (e.target === pdfContainer || e.target === canvas) {
+                setActiveSignature(null);
+            }
+        }, {passive: true});
+
+        // --- Export Logic using PDF-Lib ---
+        
+        async function exportSignedPDF() {
+            if (!currentPdfBytes) return;
+            
+            showLoading("ກຳລັງສ້າງໄຟລ໌ PDF...");
+            
+            try {
+                // Load the existing PDF document
+                const pdfDocLib = await PDFLib.PDFDocument.load(currentPdfBytes);
+                const pages = pdfDocLib.getPages();
+
+                // Process each signature
+                for (const sig of signatures) {
+                    // Update state object with current DOM dimensions
+                    const el = sig.element;
+                    sig.x = parseFloat(el.style.left);
+                    sig.y = parseFloat(el.style.top);
+                    sig.width = parseFloat(el.style.width);
+                    sig.height = parseFloat(el.style.height);
+
+                    // Determine page (0-indexed in pdf-lib)
+                    const targetPage = pages[sig.page - 1];
+                    const pageHeight = targetPage.getHeight();
+                    const pageWidth = targetPage.getWidth();
+
+                    // Convert CSS coordinates (pixel based on current render scale) 
+                    // to PDF coordinates (points based on original PDF size).
+                    const scaleFactor = pdfViewport.scale; 
+                    
+                    // Calculate positions in PDF points
+                    const pdfX = sig.x / scaleFactor;
+                    const pdfY = pageHeight - ((sig.y + sig.height) / scaleFactor);
+                    const pdfWidth = sig.width / scaleFactor;
+                    const pdfHeight = sig.height / scaleFactor;
+
+                    // Rasterize SVG or handle PNG/JPEG embedding
+                    let imageToEmbed;
+                    let imageSrc = sig.src;
+
+                    if (imageSrc.startsWith('data:image/svg+xml')) {
+                        imageSrc = await imageToPngDataUrl(imageSrc);
+                    }
+
+                    if (imageSrc.includes('data:image/png')) {
+                        imageToEmbed = await pdfDocLib.embedPng(imageSrc);
+                    } else {
+                        imageToEmbed = await pdfDocLib.embedJpg(imageSrc);
+                    }
+
+                    // Draw image on page
+                    targetPage.drawImage(imageToEmbed, {
+                        x: pdfX,
+                        y: pdfY,
+                        width: pdfWidth,
+                        height: pdfHeight,
+                    });
+                }
+
+                // Serialize the PDFDocument to bytes (a Uint8Array)
+                const pdfBytes = await pdfDocLib.save();
+
+                // Trigger download
+                const blob = new Blob([pdfBytes], { type: "application/pdf" });
+                const link = document.createElement('a');
+                link.href = window.URL.createObjectURL(blob);
+                
+                let exportName = "signed_document.pdf";
+                if (originalFileName) {
+                    exportName = originalFileName.replace(/\.pdf$/i, '') + "_Signed.pdf";
+                }
+                link.download = exportName;
+                
+                link.click();
+                
+            } catch (error) {
+                console.error("Error exporting PDF:", error);
+                alert("ເກີດຂໍ້ຜິດພາດໃນການບັນທຶກ PDF. ກະລຸນາລອງໃໝ່.");
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // --- File Input Handlers ---
+        
+        uploadPdfInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file && file.type === "application/pdf") {
+                originalFileName = file.name;
+                const reader = new FileReader();
+                reader.onload = function(ev) {
+                    currentPdfBytes = ev.target.result;
+                    loadPdf(new Uint8Array(currentPdfBytes));
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        });
+
+        // Function to handle the image file upload
+        uploadSignatureInput.addEventListener('change', (e) => {
+             const file = e.target.files[0];
+             if (file && file.type.startsWith('image/')) {
+                 const reader = new FileReader();
+                 reader.onload = function(ev) {
+                     showLoading("ກຳລັງແຍກລາຍເຊັນ...");
+                     // Process the image to remove white background automatically
+                     processSignatureImage(ev.target.result, (processedDataUrl) => {
+                         hideLoading();
+                         // Show preview modal instead of directly adding to page
+                         tempSignatureSrc = processedDataUrl;
+                         document.getElementById('preview-img').src = tempSignatureSrc;
+                         document.getElementById('preview-modal').classList.remove('hidden');
+                     });
+                 };
+                 reader.readAsDataURL(file);
+             }
+             // Reset input so the same file can be selected again if needed
+             e.target.value = '';
+        });
+
+        // Preview Modal Action Listeners
+        const closeModal = () => {
+            document.getElementById('preview-modal').classList.add('hidden');
+            tempSignatureSrc = null;
+        };
+
+        document.getElementById('close-modal-x').addEventListener('click', closeModal);
+        document.getElementById('cancel-preview-btn').addEventListener('click', closeModal);
+
+        document.getElementById('confirm-preview-btn').addEventListener('click', () => {
+            document.getElementById('preview-modal').classList.add('hidden');
+            if (tempSignatureSrc) {
+                userSignatureSrc = tempSignatureSrc;
+                
+                // ບັນທຶກລາຍເຊັນທີ່ລຶບພື້ນຫຼັງແລ້ວໄວ້ໃນ LocalStorage ຂອງບຣາວເຊີ
+                try {
+                    localStorage.setItem('saved_user_signature', userSignatureSrc);
+                } catch (e) {
+                    console.log("ບໍ່ສາມາດບັນທຶກລົງ LocalStorage ໄດ້");
+                }
+                
+                addSignatureToPage(userSignatureSrc);
+            }
+        });
+
+        // --- Date Picker / Modal Logic ---
+        const openDateModal = () => {
+            if (pdfDoc === null) {
+                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
+                return;
+            }
+            
+            // Get current date dynamically (matches Jun 9, 2026)
+            const today = new Date();
+            const dd = String(today.getDate()).padStart(2, '0');
+            const mm = String(today.getMonth() + 1).padStart(2, '0');
+            const yyyy = today.getFullYear();
+            
+            const numericDate = `${dd}/${mm}/${yyyy}`;
+            
+            const laoMonths = [
+                "ມັງກອນ", "ກຸມພາ", "ມີນາ", "ເມສາ", "ພຶດສະພາ", "ມິຖຸນາ", 
+                "ກໍລະກົດ", "ສິງຫາ", "ກັນຍາ", "ຕຸລາ", "ພະຈິກ", "ທັນວາ"
+            ];
+            const textDate = `${dd} ${laoMonths[today.getMonth()]} ${yyyy}`;
+            
+            // Assign preset texts to buttons
+            btnFormatNum.textContent = numericDate;
+            btnFormatText.textContent = textDate;
+            
+            // Default value
+            dateInput.value = numericDate;
+            
+            dateModal.classList.remove('hidden');
+        };
+
+        const closeDateModal = () => {
+            dateModal.classList.add('hidden');
+        };
+
+        addDateBtn.addEventListener('click', openDateModal);
+        closeDateModalX.addEventListener('click', closeDateModal);
+        cancelDateBtn.addEventListener('click', closeDateModal);
+
+        btnFormatNum.addEventListener('click', () => {
+            dateInput.value = btnFormatNum.textContent.trim();
+        });
+
+        btnFormatText.addEventListener('click', () => {
+            dateInput.value = btnFormatText.textContent.trim();
+        });
+
+        confirmDateBtn.addEventListener('click', () => {
+            const dateValue = dateInput.value.trim();
+            if (dateValue) {
+                const dateSvg = generateDateSvg(dateValue);
+                addSignatureToPage(dateSvg);
+                closeDateModal();
+            }
+        });
+
+        // Function to make white background transparent
+        function processSignatureImage(imageSrc, callback) {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                
+                // ປັບຂະໜາດຮູບລົງເພື່ອບໍ່ໃຫ້ໜັກເກີນໄປ ແລະ ສາມາດບັນທຶກລົງ LocalStorage ໄດ້
+                const MAX_WIDTH = 800;
+                let width = img.width;
+                let height = img.height;
+                
+                if (width > MAX_WIDTH) {
+                    height = Math.round((height * MAX_WIDTH) / width);
+                    width = MAX_WIDTH;
+                }
+                
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const data = imageData.data;
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i];
+                    const g = data[i+1];
+                    const b = data[i+2];
+                    
+                    // Convert to grayscale to check lightness
+                    const lightness = (r * 0.299 + g * 0.587 + b * 0.114);
+                    
+                    // Remove white background (make transparent if it's very light)
+                    if (lightness > 180) {
+                        // Smoothly transition edges based on lightness
+                        const alpha = Math.max(0, 255 - ((lightness - 180) * (255 / 75)));
+                        data[i+3] = alpha;
+                    }
+                }
+                
+                ctx.putImageData(imageData, 0, 0);
+                callback(canvas.toDataURL('image/png'));
+            };
+            img.src = imageSrc;
+        }
+
+        addProvidedBtn.addEventListener('click', () => {
+            if(pdfDoc === null) {
+                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
+                return;
+            }
+            
+            uploadSignatureInput.click();
+        });
+
+        useEmbeddedBtn.addEventListener('click', () => {
+            if(pdfDoc === null) {
+                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
+                return;
+            }
+            
+            // ກວດສອບເບິ່ງວ່າມີລາຍເຊັນທີ່ເຄີຍບັນທຶກໄວ້ໃນເຄື່ອງຫຼືບໍ່
+            const savedSignature = localStorage.getItem('saved_user_signature');
+            
+            if (savedSignature) {
+                // ໃຊ້ລາຍເຊັນທີ່ຜູ້ໃຊ້ອັບໂຫຼດແລະລຶບພື້ນຫຼັງແລ້ວ
+                addSignatureToPage(savedSignature);
+            } else {
+                // ຖ້າຍັງບໍ່ເຄີຍອັບໂຫຼດ ໃຫ້ໃຊ້ລາຍເຊັນຕົວຢ່າງ
+                addSignatureToPage(EMBEDDED_SIGNATURE);
+                alert("ຍັງບໍ່ມີລາຍເຊັນຂອງທ່ານທີ່ບັນທຶກໄວ້.\n\nກະລຸນາກົດ 'ອັບໂຫຼດລາຍເຊັນໃໝ່' ແລ້ວເລືອກຮູບລາຍເຊັນຂອງທ່ານໃນຄັ້ງທຳອິດ ເພື່ອໃຫ້ລະບົບລຶບພື້ນຫຼັງ ແລະ ບັນທຶກໄວ້ໃຊ້ໃນຄັ້ງຕໍ່ໄປ.");
+            }
+        });
+
+        // Button Listeners
+        prevPageBtn.addEventListener('click', showPrevPage);
+        nextPageBtn.addEventListener('click', showNextPage);
+        exportBtn.addEventListener('click', exportSignedPDF);
+
+        // Utilities
+        function showLoading(text) {
+            loadingText.textContent = text;
+            loadingOverlay.classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            loadingOverlay.classList.add('hidden');
+        }
+        
+        // Handle window resize to re-render PDF at correct scale
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            if (pdfDoc) {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(() => {
+                    // Re-render current page to adjust scale
+                    renderPage(pageNum);
+                }, 200);
+            }
+        });
+
+    </script>
+</body>
+</html>
