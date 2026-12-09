@@ -7,49 +7,54 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-    <!-- Add fontawesome for icons -->
+    <!-- Add FontAwesome and Google Fonts (Noto Sans Lao, Noto Serif Lao, Inter) for crisp Lao & English typography -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Lao:wght@400;500;600;700&family=Noto+Serif+Lao:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
         body {
-            font-family: 'Inter', sans-serif;
+            font-family: 'Inter', 'Noto Sans Lao', sans-serif;
             background-color: #f3f4f6;
         }
         #pdf-container {
             position: relative;
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
             background-color: white;
             margin: 0 auto;
-            overflow: hidden; /* To keep signature inside */
+            overflow: hidden;
+            border-radius: 4px;
         }
         #pdf-render {
-            display: block; /* Remove bottom margin/gap */
+            display: block;
         }
         .signature-overlay {
             position: absolute;
             cursor: move;
             border: 2px dashed transparent;
             user-select: none;
-            touch-action: none; /* For better mobile handling */
+            touch-action: none;
+            transition: border-color 0.15s ease;
         }
         .signature-overlay:hover, .signature-overlay.active {
             border-color: #3b82f6;
+            background-color: rgba(59, 130, 246, 0.04);
         }
         .signature-overlay img {
             width: 100%;
             height: 100%;
             display: block;
-            pointer-events: none; /* Let the container handle drag events */
-            /* Add mix-blend-mode to make white background of signature image transparent-ish if possible */
+            pointer-events: none;
             mix-blend-mode: multiply; 
         }
         .resize-handle {
             position: absolute;
-            width: 12px;
-            height: 12px;
+            width: 14px;
+            height: 14px;
             background-color: #3b82f6;
+            border: 2px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
             border-radius: 50%;
-            bottom: -6px;
-            right: -6px;
+            bottom: -7px;
+            right: -7px;
             cursor: nwse-resize;
             display: none;
         }
@@ -62,21 +67,48 @@
             right: -12px;
             background: #ef4444;
             color: white;
+            border: 2px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
             border-radius: 50%;
             width: 24px;
             height: 24px;
-            display: flex;
+            display: none;
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            font-size: 12px;
-            display: none;
+            font-size: 11px;
+        }
+        .delete-btn:hover {
+            background: #dc2626;
         }
         .signature-overlay.active .delete-btn {
             display: flex;
         }
+        .edit-btn {
+            position: absolute;
+            top: -12px;
+            left: -12px;
+            background: #2563eb;
+            color: white;
+            border: 2px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 10px;
+        }
+        .edit-btn:hover {
+            background: #1d4ed8;
+        }
+        .signature-overlay.active .edit-btn {
+            display: flex;
+        }
         
-        /* Checkered background for preview */
+        /* Checkered background for transparency preview */
         .checkered-bg {
             background-color: #ffffff;
             background-image: 
@@ -86,13 +118,13 @@
             background-position: 0 0, 10px 10px;
         }
 
-        /* Custom scrollbar for better look */
+        /* Custom scrollbar */
         ::-webkit-scrollbar {
             width: 8px;
             height: 8px;
         }
         ::-webkit-scrollbar-track {
-            background: #f1f1f1; 
+            background: #f1f5f9; 
         }
         ::-webkit-scrollbar-thumb {
             background: #cbd5e1; 
@@ -101,46 +133,62 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #94a3b8; 
         }
+
+        /* Toast Notification Animation */
+        @keyframes slideUpFade {
+            from { opacity: 0; transform: translateY(16px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast-enter {
+            animation: slideUpFade 0.25s ease-out forwards;
+        }
     </style>
 </head>
-<body class="min-h-screen flex flex-col h-screen">
+<body class="min-h-screen flex flex-col h-screen overflow-hidden">
 
     <!-- Header -->
-    <header class="bg-white shadow-sm py-4 px-6 z-10 relative">
-        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
-            <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
-                <i class="fa-solid fa-file-signature text-blue-600"></i> PDF Signer
+    <header class="bg-white shadow-sm py-3.5 px-6 z-20 relative border-b border-gray-200">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row justify-between items-center gap-3">
+            <h1 class="text-xl sm:text-2xl font-bold text-gray-800 flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center text-base shadow-sm">
+                    <i class="fa-solid fa-file-signature"></i>
+                </span>
+                <span>ລະບົບເຊັນເອກະສານ PDF</span>
             </h1>
             
-            <div class="flex items-center gap-3">
+            <div class="flex items-center justify-center gap-2.5 flex-wrap">
                 <!-- Upload PDF Button -->
                 <div class="relative">
                     <input type="file" id="upload-pdf" accept="application/pdf" class="hidden">
-                    <label for="upload-pdf" class="cursor-pointer bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2">
-                        <i class="fa-solid fa-upload"></i> ເລືອກໄຟລ໌ PDF
+                    <label for="upload-pdf" class="cursor-pointer bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-folder-open text-blue-600"></i> ເລືອກໄຟລ໌ PDF
                     </label>
                 </div>
                 
                 <!-- Tools Container (hidden initially) -->
-                <div id="tools-container" class="hidden flex items-center gap-2 border-l pl-3 border-gray-300 flex-wrap">
-                     <!-- Upload Signature Option (Optional) -->
-                     <input type="file" id="upload-signature" accept="image/*" class="hidden">
+                <div id="tools-container" class="hidden flex items-center gap-2 lg:border-l lg:pl-3 border-gray-300 flex-wrap justify-center">
+                    <input type="file" id="upload-signature" accept="image/*" class="hidden">
                      
-                     <button id="add-provided-signature-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
-                        <i class="fa-solid fa-file-signature"></i> ອັບໂຫຼດລາຍເຊັນໃໝ່
+                    <button id="add-provided-signature-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-3.5 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-upload"></i> ອັບໂຫຼດລາຍເຊັນໃໝ່
                     </button>
 
                     <!-- Button for Embedded Signature -->
-                    <button id="use-embedded-signature-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                    <button id="use-embedded-signature-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-3.5 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
                         <i class="fa-solid fa-pen-nib"></i> ລາຍເຊັນທີ່ມີແລ້ວ
                     </button>
 
-                    <!-- New Button for Adding Date -->
-                    <button id="add-date-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                    <!-- Button for Adding Date -->
+                    <button id="add-date-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-medium py-2 px-3.5 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
                         <i class="fa-solid fa-calendar-days"></i> ເພີ່ມວັນທີ
                     </button>
 
-                    <button id="export-btn" class="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                    <!-- Button for Adding Custom Text -->
+                    <button id="add-text-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-3.5 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                        <i class="fa-solid fa-font"></i> ເພີ່ມຂໍ້ຄວາມ
+                    </button>
+
+                    <button id="export-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
                         <i class="fa-solid fa-download"></i> ບັນທຶກ & ດາວໂຫຼດ
                     </button>
                 </div>
@@ -151,15 +199,15 @@
     <!-- Main Content Area -->
     <main class="flex-1 overflow-auto p-4 sm:p-8 flex justify-center items-start bg-gray-100 relative">
         <!-- Initial State / Empty State -->
-        <div id="empty-state" class="flex flex-col items-center justify-center h-full w-full max-w-md text-center mt-20">
+        <div id="empty-state" class="flex flex-col items-center justify-center h-full w-full max-w-md text-center my-auto">
             <div class="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 w-full">
-                <div class="w-20 h-20 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl">
+                <div class="w-20 h-20 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-5 text-3xl border border-blue-100">
                     <i class="fa-solid fa-file-pdf"></i>
                 </div>
-                <h2 class="text-xl font-semibold text-gray-800 mb-2">ຍັງບໍ່ມີເອກະສານ</h2>
-                <p class="text-gray-500 mb-6">ກະລຸນາອັບໂຫຼດໄຟລ໌ PDF ເພື່ອເລີ່ມຕົ້ນການເຊັນເອກະສານຂອງທ່ານ.</p>
-                <label for="upload-pdf" class="cursor-pointer inline-flex bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-6 rounded-lg shadow transition items-center gap-2">
-                    ອັບໂຫຼດໄຟລ໌ດຽວນີ້
+                <h2 class="text-xl font-bold text-gray-800 mb-2">ຍັງບໍ່ມີເອກະສານ</h2>
+                <p class="text-gray-500 text-sm mb-6 leading-relaxed">ກະລຸນາອັບໂຫຼດໄຟລ໌ PDF ເພື່ອເລີ່ມຕົ້ນການເຊັນເອກະສານ ແລະ ເພີ່ມວັນທີຂອງທ່ານ.</p>
+                <label for="upload-pdf" class="cursor-pointer inline-flex bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-6 rounded-xl shadow-sm transition items-center gap-2">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> ອັບໂຫຼດໄຟລ໌ດຽວນີ້
                 </label>
             </div>
         </div>
@@ -167,12 +215,14 @@
         <!-- PDF Viewer Container -->
         <div id="viewer-wrapper" class="hidden flex flex-col items-center pb-20 w-full">
             <!-- Pagination Controls -->
-            <div class="flex items-center gap-4 bg-white px-4 py-2 rounded-full shadow-sm mb-4 sticky top-4 z-20">
-                <button id="prev-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed p-1">
+            <div class="flex items-center gap-4 bg-white/95 backdrop-blur px-5 py-2 rounded-full shadow-md border border-gray-200 mb-5 sticky top-2 z-20">
+                <button id="prev-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-40 disabled:cursor-not-allowed p-1.5 transition" title="ໜ້າກ່ອນໜ້າ">
                     <i class="fa-solid fa-chevron-left"></i>
                 </button>
-                <span class="text-sm font-medium text-gray-700">ໜ້າ <span id="page-num">0</span> ຈາກ <span id="page-count">0</span></span>
-                <button id="next-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed p-1">
+                <span class="text-sm font-semibold text-gray-700 select-none">
+                    ໜ້າ <span id="page-num" class="text-blue-600">0</span> ຈາກ <span id="page-count">0</span>
+                </span>
+                <button id="next-page" class="text-gray-600 hover:text-blue-600 disabled:opacity-40 disabled:cursor-not-allowed p-1.5 transition" title="ໜ້າຖັດໄປ">
                     <i class="fa-solid fa-chevron-right"></i>
                 </button>
             </div>
@@ -180,67 +230,140 @@
             <!-- The Canvas and Overlays -->
             <div id="pdf-container">
                 <canvas id="pdf-render"></canvas>
-                <!-- Signatures will be appended here -->
+                <!-- Signatures and dates will be appended here -->
             </div>
         </div>
 
         <!-- Loading Overlay -->
-        <div id="loading-overlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
+        <div id="loading-overlay" class="hidden fixed inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
             <div class="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-blue-600 mb-4"></div>
-            <p id="loading-text" class="text-lg font-medium text-gray-700">ກຳລັງປະມວນຜົນ...</p>
+            <p id="loading-text" class="text-base font-semibold text-gray-700">ກຳລັງປະມວນຜົນ...</p>
         </div>
 
-        <!-- Signature Preview Modal -->
-        <div id="preview-modal" class="hidden absolute inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden transform transition-all">
+        <!-- Signature Preview Modal (with Background Removal Threshold Control) -->
+        <div id="preview-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden transform transition-all border border-gray-200">
                 <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
-                    <h3 class="text-lg font-bold text-gray-800">ຕົວຢ່າງລາຍເຊັນທີ່ລຶບພື້ນຫຼັງແລ້ວ</h3>
-                    <button id="close-modal-x" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-xl"></i>
+                    <h3 class="text-base font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-blue-600"></i> ຕົວຢ່າງລາຍເຊັນທີ່ລຶບພື້ນຫຼັງແລ້ວ
+                    </h3>
+                    <button id="close-modal-x" class="text-gray-400 hover:text-gray-600 p-1">
+                        <i class="fa-solid fa-xmark text-lg"></i>
                     </button>
                 </div>
-                <div class="p-6 flex justify-center items-center checkered-bg min-h-[250px] relative">
-                    <img id="preview-img" class="max-w-full max-h-[200px] object-contain drop-shadow-md" />
+                <div class="p-6 flex justify-center items-center checkered-bg min-h-[240px] relative">
+                    <img id="preview-img" class="max-w-full max-h-[190px] object-contain drop-shadow-sm" alt="Signature Preview" />
                 </div>
-                <div class="p-4 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
-                    <button id="cancel-preview-btn" class="px-5 py-2.5 text-gray-700 font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
-                    <button id="confirm-preview-btn" class="px-5 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ນຳໃຊ້ລາຍເຊັນນີ້</button>
+                <div class="px-6 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-4">
+                    <label for="bg-threshold" class="text-xs font-medium text-gray-600 whitespace-nowrap">
+                        ລະດັບການລຶບພື້ນຫຼັງ:
+                    </label>
+                    <input type="range" id="bg-threshold" min="100" max="250" value="200" class="w-full accent-blue-600 cursor-pointer">
+                </div>
+                <div class="p-4 border-t border-gray-200 flex justify-end gap-3 bg-white">
+                    <button id="cancel-preview-btn" class="px-4 py-2 text-gray-700 text-sm font-medium hover:bg-gray-100 rounded-lg transition">ຍົກເລີກ</button>
+                    <button id="confirm-preview-btn" class="px-5 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ນຳໃຊ້ລາຍເຊັນນີ້</button>
                 </div>
             </div>
         </div>
 
         <!-- Date Settings Modal -->
-        <div id="date-modal" class="hidden absolute inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <div class="bg-white rounded-xl shadow-2xl max-w-sm w-full overflow-hidden transform transition-all">
+        <div id="date-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden transform transition-all border border-gray-200">
                 <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
-                    <h3 class="text-lg font-bold text-gray-800">ຕັ້ງຄ່າວັນທີ</h3>
-                    <button id="close-date-modal-x" class="text-gray-400 hover:text-gray-600">
-                        <i class="fa-solid fa-xmark text-xl"></i>
+                    <h3 class="text-base font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-calendar-check text-amber-600"></i> ຕັ້ງຄ່າວັນທີ
+                    </h3>
+                    <button id="close-date-modal-x" class="text-gray-400 hover:text-gray-600 p-1">
+                        <i class="fa-solid fa-xmark text-lg"></i>
                     </button>
                 </div>
-                <div class="p-6 space-y-4">
+                <div class="p-5 space-y-4">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">ຮູບແບບວັນທີ ຫຼື ຂໍ້ຄວາມ</label>
-                        <input type="text" id="date-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-800 font-semibold" placeholder="ຕົວຢ່າງ: 09/06/2026">
+                        <label class="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1.5">ຮູບແບບວັນທີ ຫຼື ຂໍ້ຄວາມ</label>
+                        <input type="text" id="date-input" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-800 font-semibold" placeholder="ຕົວຢ່າງ: 09/12/2026">
                     </div>
                     <div class="space-y-2">
-                        <p class="text-xs text-gray-500 font-medium">ເລືອກຮູບແບບດ່ວນ:</p>
+                        <p class="text-xs text-gray-500 font-medium">ເລືອກຮູບແບບວັນທີປັດຈຸບັນ:</p>
                         <div class="flex flex-col gap-2">
-                            <button id="btn-format-num" class="text-left text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 px-3 rounded-lg transition font-medium">
-                                09/06/2026
+                            <button id="btn-format-num" class="text-left text-xs bg-gray-100 hover:bg-blue-50 hover:text-blue-700 text-gray-700 py-2.5 px-3.5 rounded-xl transition font-semibold border border-transparent hover:border-blue-200">
+                                09/12/2026
                             </button>
-                            <button id="btn-format-text" class="text-left text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 px-3 rounded-lg transition font-medium">
-                                09 ມิຖຸນາ 2026
+                            <button id="btn-format-text" class="text-left text-xs bg-gray-100 hover:bg-blue-50 hover:text-blue-700 text-gray-700 py-2.5 px-3.5 rounded-xl transition font-semibold border border-transparent hover:border-blue-200">
+                                09 ທັນວາ 2026
                             </button>
                         </div>
                     </div>
                 </div>
-                <div class="p-4 border-t border-gray-200 flex justify-end gap-3 bg-gray-50">
-                    <button id="cancel-date-btn" class="px-4 py-2 text-gray-700 font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
-                    <button id="confirm-date-btn" class="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ເພີ່ມວັນທີ</button>
+                <div class="p-4 border-t border-gray-200 flex justify-end gap-2.5 bg-gray-50">
+                    <button id="cancel-date-btn" class="px-4 py-2 text-gray-700 text-sm font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
+                    <button id="confirm-date-btn" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 shadow-sm transition">ເພີ່ມວັນທີ</button>
                 </div>
             </div>
         </div>
+
+        <!-- Add / Edit Text Modal -->
+        <div id="text-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden transform transition-all border border-gray-200">
+                <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                    <h3 id="text-modal-title" class="text-base font-bold text-gray-800 flex items-center gap-2">
+                        <i class="fa-solid fa-font text-indigo-600"></i> ເພີ່ມຂໍ້ຄວາມໃໝ່
+                    </h3>
+                    <button id="close-text-modal-x" class="text-gray-400 hover:text-gray-600 p-1">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+                <div class="p-5 space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 uppercase tracking-wider mb-1.5">ເນື້ອໃນຂໍ້ຄວາມ (ສາມາດພິມໄດ້ຫຼາຍແຖວ)</label>
+                        <textarea id="custom-text-input" rows="3" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-gray-800 font-medium resize-y" placeholder="ພິມຂໍ້ຄວາມທີ່ຕ້ອງການເພີ່ມໃສ່ເອກະສານ..."></textarea>
+                    </div>
+                    <div>
+                        <label for="text-font-select" class="block text-xs font-semibold text-gray-600 mb-1.5">ເລືອກຟອນ (Font Family)</label>
+                        <select id="text-font-select" class="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 bg-white outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="'Noto Sans Lao', 'Inter', sans-serif">Noto Sans Lao (ທັນສະໄໝ / ອ່ານງ່າຍ)</option>
+                            <option value="'Noto Serif Lao', Georgia, serif">Noto Serif Lao (ແບບທາງການ / ມີຫາງ)</option>
+                            <option value="'Phetsarath OT', 'Noto Sans Lao', sans-serif">Phetsarath OT (ເພັດຊະລາດ OT)</option>
+                            <option value="'Saysettha OT', 'Noto Sans Lao', sans-serif">Saysettha OT (ໄຊເສດຖາ OT)</option>
+                            <option value="'Times New Roman', 'Noto Serif Lao', serif">Times New Roman (ເອກະສານພາສາອັງກິດ)</option>
+                            <option value="'Courier New', 'Noto Sans Lao', monospace">Courier New (ພິມດີດ / Monospace)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1.5">ສີຕົວອັກສອນ</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" data-color="#0f172a" class="color-swatch w-7 h-7 rounded-full bg-[#0f172a] ring-2 ring-offset-2 ring-indigo-500 transition" title="ສີດຳ"></button>
+                                <button type="button" data-color="#1e3a8a" class="color-swatch w-7 h-7 rounded-full bg-[#1e3a8a] hover:scale-110 transition" title="ສີຟ້າເຂັ້ມ"></button>
+                                <button type="button" data-color="#b91c1c" class="color-swatch w-7 h-7 rounded-full bg-[#b91c1c] hover:scale-110 transition" title="ສີແດງ"></button>
+                                <button type="button" data-color="#047857" class="color-swatch w-7 h-7 rounded-full bg-[#047857] hover:scale-110 transition" title="ສີຂຽວ"></button>
+                                <input type="color" id="text-color-picker" value="#0f172a" class="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent" title="ເລືອກສີອື່ນ">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1.5">ຮູບແບບຕົວອັກສອນ</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" id="toggle-bold-btn" class="px-3 py-1.5 rounded-lg border border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-bold transition flex items-center gap-1.5">
+                                    <i class="fa-solid fa-bold"></i> ຕົວເຂັ້ມ
+                                </button>
+                                <select id="text-align-select" class="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-medium text-gray-700 bg-white outline-none focus:border-indigo-500">
+                                    <option value="left">ຊິດຊ້າຍ</option>
+                                    <option value="center" selected>ເຄິ່ງກາງ</option>
+                                    <option value="right">ຊິດຂວາ</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="p-4 border-t border-gray-200 flex justify-end gap-2.5 bg-gray-50">
+                    <button id="cancel-text-btn" class="px-4 py-2 text-gray-700 text-sm font-medium hover:bg-gray-200 rounded-lg transition">ຍົກເລີກ</button>
+                    <button id="confirm-text-btn" class="px-5 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 shadow-sm transition">ບັນທຶກຂໍ້ຄວາມ</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast Notification Container -->
+        <div id="toast-container" class="fixed bottom-5 right-5 z-[200] flex flex-col gap-2 pointer-events-none"></div>
 
     </main>
 
@@ -253,32 +376,25 @@
         let pageNum = 1;
         let pageIsRendering = false;
         let pageNumIsPending = null;
-        let scale = 1.5; // Scale for rendering quality
-        let currentPdfBytes = null; // Store original PDF data
+        let scale = 1.5; // Base scale for high quality rendering
+        let currentPdfBytes = null; // Store original PDF ArrayBuffer
         let pdfViewport = null;
         let originalFileName = "document.pdf";
         
-        // Let's create a temporary placeholder signature data URI (a simple squiggle) 
-        // just in case the user doesn't want to re-upload the image immediately.
-        const defaultSignatureDataURI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMTAwIj48cGF0aCBkPSJNMTAgNTBRMzAgMTAgNTAgNTBUOTAgNTBUMTMwIDUwVDE3MCA1MCIgc3Ryb2tlPSJibHVlIiBzdHJva2Utd2lkdGg9IjIiIGZpbGw9Im5vbmUiLz48L3N2Zz4=";
-        
-        // --- ຝັງລາຍເຊັນ (EMBEDDED SIGNATURE) ---
-        // ຖ້າຕ້ອງການຝັງລາຍເຊັນຂອງທ່ານເອງ, ໃຫ້ແປງຮູບລາຍເຊັນເປັນ Base64 ແລ້ວເອົາມາແທນທີ່ຂໍ້ຄວາມໃນເຄື່ອງໝາຍ "" ລຸ່ມນີ້
-        // ປ່ຽນມາໃຊ້ລາຍເຊັນດຽວກັນກັບຕົວຢ່າງ (ເສັ້ນຢັກໆສີຟ້າ) ຕາມທີ່ຜູ້ໃຊ້ຕ້ອງການ
+        // Embedded default signature (Blue ink vector signature)
         const EMBEDDED_SIGNATURE = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200'%3E%3Cpath d='M30,130 C80,120 150,70 280,30' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M20,165 C50,155 70,100 110,110 C130,115 140,130 160,120 C180,110 220,100 250,120 C270,135 260,160 220,175 C180,190 140,180 140,140' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M90,170 L105,140 L120,165' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M160,170 C160,150 170,140 200,145' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M330,155 L345,145' fill='none' stroke='%231a237e' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E";
 
-        let userSignatureSrc = defaultSignatureDataURI;
-
+        // --- DOM Elements ---
         const canvas = document.getElementById('pdf-render');
         const ctx = canvas.getContext('2d');
         const pdfContainer = document.getElementById('pdf-container');
         
-        // --- DOM Elements ---
         const uploadPdfInput = document.getElementById('upload-pdf');
         const uploadSignatureInput = document.getElementById('upload-signature');
         const addProvidedBtn = document.getElementById('add-provided-signature-btn');
         const useEmbeddedBtn = document.getElementById('use-embedded-signature-btn');
         const addDateBtn = document.getElementById('add-date-btn');
+        const addTextBtn = document.getElementById('add-text-btn');
         const exportBtn = document.getElementById('export-btn');
         const prevPageBtn = document.getElementById('prev-page');
         const nextPageBtn = document.getElementById('next-page');
@@ -288,6 +404,14 @@
         const loadingOverlay = document.getElementById('loading-overlay');
         const loadingText = document.getElementById('loading-text');
         
+        // Preview Modal Elements
+        const previewModal = document.getElementById('preview-modal');
+        const previewImg = document.getElementById('preview-img');
+        const bgThresholdInput = document.getElementById('bg-threshold');
+        const confirmPreviewBtn = document.getElementById('confirm-preview-btn');
+        const cancelPreviewBtn = document.getElementById('cancel-preview-btn');
+        const closeModalX = document.getElementById('close-modal-x');
+
         // Date Modal Elements
         const dateModal = document.getElementById('date-modal');
         const dateInput = document.getElementById('date-input');
@@ -297,33 +421,104 @@
         const cancelDateBtn = document.getElementById('cancel-date-btn');
         const closeDateModalX = document.getElementById('close-date-modal-x');
 
-        // Store active signatures data
-        // Format: { id: string, page: number, x: number, y: number, width: number, height: number, src: string, element: HTMLElement }
+        // Text Modal Elements
+        const textModal = document.getElementById('text-modal');
+        const textModalTitle = document.getElementById('text-modal-title');
+        const customTextInput = document.getElementById('custom-text-input');
+        const textFontSelect = document.getElementById('text-font-select');
+        const textColorPicker = document.getElementById('text-color-picker');
+        const colorSwatches = document.querySelectorAll('.color-swatch');
+        const toggleBoldBtn = document.getElementById('toggle-bold-btn');
+        const textAlignSelect = document.getElementById('text-align-select');
+        const confirmTextBtn = document.getElementById('confirm-text-btn');
+        const cancelTextBtn = document.getElementById('cancel-text-btn');
+        const closeTextModalX = document.getElementById('close-text-modal-x');
+
+        // Store active signatures & date/text overlays
+        // Each item stores normalized ratios (xRatio, yRatio, wRatio, hRatio) relative to page dimensions so multi-page or resizing stays accurate
         let signatures = [];
         let draggedSignature = null;
         let resizingSignature = null;
         let activeSignatureId = null;
-        let tempSignatureSrc = null; // Store signature temporarily for preview
+        let editingSignatureId = null; // Track ID when editing an existing text/date overlay
+        let selectedTextColor = '#0f172a';
+        let selectedTextFont = "'Noto Sans Lao', 'Inter', sans-serif";
+        let isTextBold = true;
+        let rawUploadedImage = null; // Stores Image object for threshold adjustments
+        let tempSignatureSrc = null;
+
+        // --- UI Notification & Loading Helpers ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const styles = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-gray-800 text-white'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+
+            toast.className = `${styles[type] || styles.info} px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-sm font-medium toast-enter pointer-events-auto`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function showLoading(text = "ກຳລັງປະມວນຜົນ...") {
+            loadingText.textContent = text;
+            loadingOverlay.classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            loadingOverlay.classList.add('hidden');
+        }
+
+        // --- Dynamic Current Date Initialization ---
+        function initCurrentDatePresets() {
+            const now = new Date();
+            const day = String(now.getDate()).padStart(2, '0');
+            const monthNum = String(now.getMonth() + 1).padStart(2, '0');
+            const year = now.getFullYear();
+
+            const laoMonths = [
+                "ມັງກອນ", "ກຸມພາ", "ມີນາ", "ເມສາ", "ພຶດສະພາ", "ມິຖຸນາ",
+                "ກໍລະກົດ", "ສິງຫາ", "ກັນຍາ", "ຕຸລາ", "ພະຈິກ", "ທັນວາ"
+            ];
+
+            const numFormat = `${day}/${monthNum}/${year}`;
+            const textFormat = `${day} ${laoMonths[now.getMonth()]} ${year}`;
+
+            btnFormatNum.textContent = numFormat;
+            btnFormatText.textContent = textFormat;
+            dateInput.value = numFormat;
+        }
+        initCurrentDatePresets();
 
         // --- PDF Rendering Functions ---
-        
-        // Render the page
         const renderPage = (num) => {
             pageIsRendering = true;
 
-            // Get page
             pdfDoc.getPage(num).then(page => {
-                // Calculate scale to fit screen width on mobile, or use default scale
                 let renderScale = scale;
                 const unscaledViewport = page.getViewport({ scale: 1 });
-                const screenWidth = window.innerWidth - 32; // minus padding
+                const screenWidth = window.innerWidth - 32;
                 
                 if (screenWidth < unscaledViewport.width) {
                     renderScale = screenWidth / unscaledViewport.width;
                 }
                 
                 const viewport = page.getViewport({ scale: renderScale });
-                pdfViewport = viewport; // Save for coordinate translation later
+                pdfViewport = viewport;
 
                 canvas.height = viewport.height;
                 canvas.width = viewport.width;
@@ -343,16 +538,13 @@
                         pageNumIsPending = null;
                     }
                     
-                    // Show signatures for this page, hide others
                     updateSignaturesVisibility();
                 });
 
-                // Output current page
                 document.getElementById('page-num').textContent = num;
             });
         };
 
-        // Check for pages pending
         const queueRenderPage = (num) => {
             if (pageIsRendering) {
                 pageNumIsPending = num;
@@ -361,7 +553,6 @@
             }
         };
 
-        // Show Prev Page
         const showPrevPage = () => {
             if (pageNum <= 1) return;
             pageNum--;
@@ -369,7 +560,6 @@
             updatePaginationButtons();
         };
 
-        // Show Next Page
         const showNextPage = () => {
             if (pageNum >= pdfDoc.numPages) return;
             pageNum++;
@@ -382,7 +572,7 @@
             nextPageBtn.disabled = pageNum >= pdfDoc.numPages;
         };
 
-        // Get Document
+        // Load PDF Document from ArrayBuffer
         const loadPdf = (arrayBuffer) => {
             showLoading("ກຳລັງໂຫຼດ PDF...");
             
@@ -390,115 +580,249 @@
                 pdfDoc = pdfDoc_;
                 document.getElementById('page-count').textContent = pdfDoc.numPages;
                 
+                // Reset existing overlays when loading a new document
+                signatures.forEach(sig => sig.element.remove());
+                signatures = [];
+                activeSignatureId = null;
+
                 pageNum = 1;
                 renderPage(pageNum);
                 
-                // UI changes
                 emptyState.classList.add('hidden');
                 viewerWrapper.classList.remove('hidden');
                 toolsContainer.classList.remove('hidden');
                 updatePaginationButtons();
                 
                 hideLoading();
+                showToast("ໂຫຼດເອກະສານ PDF ສຳເລັດແລ້ວ", "success");
             }).catch(err => {
                 console.error(err);
                 hideLoading();
-                alert("ເກີດຂໍ້ຜິດພາດໃນການອ່ານໄຟລ໌ PDF.");
+                showToast("ເກີດຂໍ້ຜິດພາດໃນການອ່ານໄຟລ໌ PDF", "error");
             });
         };
 
-        // --- Helper: Convert any Image/SVG to transparent PNG via Canvas ---
+        // --- Helper: Convert any Image/SVG to transparent high-DPI PNG via Canvas ---
         function imageToPngDataUrl(imageSrc) {
             return new Promise((resolve) => {
                 const img = new Image();
                 img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    // Use a higher multiplier to keep high DPI elements crisp
-                    canvas.width = img.naturalWidth || 400;
-                    canvas.height = img.naturalHeight || 200;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    resolve(canvas.toDataURL('image/png'));
+                    const tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = (img.naturalWidth || 400) * 2;
+                    tempCanvas.height = (img.naturalHeight || 200) * 2;
+                    const tempCtx = tempCanvas.getContext('2d');
+                    tempCtx.drawImage(img, 0, 0, tempCanvas.width, tempCanvas.height);
+                    resolve(tempCanvas.toDataURL('image/png'));
                 };
-                img.onerror = () => {
-                    resolve(imageSrc); // Fallback
-                };
+                img.onerror = () => resolve(imageSrc);
                 img.src = imageSrc;
             });
         }
 
-        // --- Helper: Create SVG image dynamically from Date text ---
-        function generateDateSvg(text) {
-            const width = 250;
-            const height = 60;
+        // --- Helper: Strip white/light background from uploaded signature image ---
+        function processSignatureTransparency(img, threshold = 200) {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = img.naturalWidth || img.width;
+            tempCanvas.height = img.naturalHeight || img.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(img, 0, 0);
+
+            const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
+            const data = imageData.data;
+
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i];
+                const g = data[i + 1];
+                const b = data[i + 2];
+                const brightness = (r + g + b) / 3;
+                if (brightness > threshold) {
+                    data[i + 3] = 0; // Make light pixels transparent
+                }
+            }
+
+            tempCtx.putImageData(imageData, 0, 0);
+            return tempCanvas.toDataURL('image/png');
+        }
+
+        // --- Helper: Create SVG image dynamically from Date or Multi-line Custom Text ---
+        function generateTextSvg(text, options = {}) {
+            const {
+                color = '#0f172a',
+                bold = true,
+                align = 'center',
+                fontFamily = "'Noto Sans Lao', 'Inter', sans-serif"
+            } = options;
+
+            const lines = text.split('\n');
+            const fontSize = 22;
+            const lineHeight = 30;
+            const paddingX = 24;
+            const paddingY = 16;
+
+            // Estimate width based on longest line
+            const maxLineLen = Math.max(...lines.map(l => l.length), 4);
+            const width = Math.max(160, maxLineLen * 13 + paddingX * 2);
+            const height = Math.max(50, lines.length * lineHeight + paddingY * 2);
+
+            let textAnchor = 'middle';
+            let xPos = '50%';
+            if (align === 'left') {
+                textAnchor = 'start';
+                xPos = `${paddingX}px`;
+            } else if (align === 'right') {
+                textAnchor = 'end';
+                xPos = `${width - paddingX}px`;
+            }
+
+            const fontWeight = bold ? 'bold' : 'normal';
+            const safeFontFamily = fontFamily.replace(/"/g, "'");
+
+            const tspans = lines.map((line, index) => {
+                const escapedLine = (line || ' ')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+                const yPos = paddingY + (index + 0.78) * lineHeight;
+                return `<tspan x="${xPos}" y="${yPos}">${escapedLine}</tspan>`;
+            }).join('');
+
             const svg = `
                 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-                    <text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Noto Sans Lao', sans-serif" font-size="20" font-weight="bold" fill="#0f172a">
-                        ${text}
+                    <text text-anchor="${textAnchor}" font-family="${safeFontFamily}" font-size="${fontSize}" font-weight="${fontWeight}" fill="${color}">
+                        ${tspans}
                     </text>
                 </svg>
             `;
-            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.trim());
+            return {
+                src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.trim()),
+                width,
+                height
+            };
         }
 
-        // --- Signature Interaction Handling ---
-        
-        function addSignatureToPage(imgSrc) {
+        // --- Signature & Overlay Interaction Handling ---
+        function addSignatureToPage(imgSrc, customWidth = 160, customHeight = 80, textMeta = null) {
             if (!pdfDoc) return;
             
-            const id = 'sig_' + Date.now();
+            const id = 'sig_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
             
-            // Create container
             const sigDiv = document.createElement('div');
             sigDiv.className = 'signature-overlay active';
             sigDiv.id = id;
             
-            // Default size and position (center of current view)
-            const width = 150;
-            const height = 75; // Roughly 2:1 aspect ratio
-            const x = (canvas.width / 2) - (width / 2);
-            const y = (canvas.height / 2) - (height / 2);
+            const x = (canvas.width / 2) - (customWidth / 2);
+            const y = (canvas.height / 2) - (customHeight / 2);
             
             sigDiv.style.left = `${x}px`;
             sigDiv.style.top = `${y}px`;
-            sigDiv.style.width = `${width}px`;
-            sigDiv.style.height = `${height}px`;
+            sigDiv.style.width = `${customWidth}px`;
+            sigDiv.style.height = `${customHeight}px`;
             
-            // Add image
             const img = document.createElement('img');
             img.src = imgSrc;
             img.draggable = false;
             sigDiv.appendChild(img);
             
-            // Add resize handle
             const resizer = document.createElement('div');
             resizer.className = 'resize-handle';
             sigDiv.appendChild(resizer);
             
-            // Add delete button
             const delBtn = document.createElement('div');
             delBtn.className = 'delete-btn';
+            delBtn.title = 'ລຶບອອກ';
             delBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
             delBtn.onclick = function(e) {
                 e.stopPropagation();
                 deleteSignature(id);
             };
             sigDiv.appendChild(delBtn);
+
+            // If this overlay is editable text/date, add an Edit button and double-click handler
+            if (textMeta) {
+                const editBtn = document.createElement('div');
+                editBtn.className = 'edit-btn';
+                editBtn.title = 'ແກ້ໄຂຂໍ້ຄວາມ';
+                editBtn.innerHTML = '<i class="fa-solid fa-pen"></i>';
+                editBtn.onclick = function(e) {
+                    e.stopPropagation();
+                    openEditTextModal(id);
+                };
+                sigDiv.appendChild(editBtn);
+
+                sigDiv.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    openEditTextModal(id);
+                });
+            }
             
-            // Event Listeners for dragging/interaction
             setupSignatureEvents(sigDiv, resizer);
-            
             pdfContainer.appendChild(sigDiv);
             
-            // Save state
-            signatures.push({
+            const sigRecord = {
                 id: id,
                 page: pageNum,
                 src: imgSrc,
-                element: sigDiv
-            });
+                element: sigDiv,
+                textMeta: textMeta, // Stores { text, color, bold, align } if editable
+                // Store normalized ratios (0..1) relative to current page canvas dimensions
+                xRatio: x / canvas.width,
+                yRatio: y / canvas.height,
+                wRatio: customWidth / canvas.width,
+                hRatio: customHeight / canvas.height
+            };
             
+            signatures.push(sigRecord);
             setActiveSignature(id);
+        }
+
+        function openEditTextModal(id) {
+            const sig = signatures.find(s => s.id === id);
+            if (!sig || !sig.textMeta) return;
+
+            editingSignatureId = id;
+            textModalTitle.innerHTML = '<i class="fa-solid fa-pen-to-square text-indigo-600"></i> ແກ້ໄຂຂໍ້ຄວາມ';
+            customTextInput.value = sig.textMeta.text;
+            selectedTextColor = sig.textMeta.color || '#0f172a';
+            selectedTextFont = sig.textMeta.fontFamily || "'Noto Sans Lao', 'Inter', sans-serif";
+            isTextBold = sig.textMeta.bold !== undefined ? sig.textMeta.bold : true;
+            textAlignSelect.value = sig.textMeta.align || 'center';
+
+            updateTextModalStyleUI();
+            textModal.classList.remove('hidden');
+            customTextInput.focus();
+        }
+
+        function updateTextModalStyleUI() {
+            textFontSelect.value = selectedTextFont;
+            customTextInput.style.fontFamily = selectedTextFont;
+            customTextInput.style.color = selectedTextColor;
+            customTextInput.style.fontWeight = isTextBold ? '700' : '400';
+
+            textColorPicker.value = selectedTextColor;
+            colorSwatches.forEach(btn => {
+                if (btn.dataset.color.toLowerCase() === selectedTextColor.toLowerCase()) {
+                    btn.classList.add('ring-2', 'ring-offset-2', 'ring-indigo-500');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-offset-2', 'ring-indigo-500');
+                }
+            });
+
+            if (isTextBold) {
+                toggleBoldBtn.className = 'px-3 py-1.5 rounded-lg border border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-bold transition flex items-center gap-1.5';
+            } else {
+                toggleBoldBtn.className = 'px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-600 text-xs font-medium transition flex items-center gap-1.5';
+            }
+        }
+
+        function updateSignatureRatios(sigDiv) {
+            const sig = signatures.find(s => s.id === sigDiv.id);
+            if (!sig || !canvas.width || !canvas.height) return;
+            
+            sig.xRatio = parseFloat(sigDiv.style.left) / canvas.width;
+            sig.yRatio = parseFloat(sigDiv.style.top) / canvas.height;
+            sig.wRatio = parseFloat(sigDiv.style.width) / canvas.width;
+            sig.hRatio = parseFloat(sigDiv.style.height) / canvas.height;
         }
 
         function setupSignatureEvents(sigDiv, resizer) {
@@ -506,26 +830,22 @@
             let isResizing = false;
             let startX, startY, startWidth, startHeight, startLeft, startTop;
 
-            // Touch support
             const getClientX = (e) => e.touches ? e.touches[0].clientX : e.clientX;
             const getClientY = (e) => e.touches ? e.touches[0].clientY : e.clientY;
 
-            // Activate on click/touch
-            const activate = (e) => {
+            const activate = () => {
                 setActiveSignature(sigDiv.id);
             };
 
             sigDiv.addEventListener('mousedown', activate);
             sigDiv.addEventListener('touchstart', activate, {passive: false});
 
-            // Dragging
             const onDragStart = (e) => {
                 if (e.target === resizer || e.target.closest('.delete-btn')) return;
                 e.preventDefault();
                 isDragging = true;
                 draggedSignature = sigDiv;
                 
-                const rect = pdfContainer.getBoundingClientRect();
                 startX = getClientX(e);
                 startY = getClientY(e);
                 startLeft = parseFloat(sigDiv.style.left) || 0;
@@ -535,7 +855,6 @@
             sigDiv.addEventListener('mousedown', onDragStart);
             sigDiv.addEventListener('touchstart', onDragStart, {passive: false});
 
-            // Resizing
             const onResizeStart = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -551,7 +870,6 @@
             resizer.addEventListener('mousedown', onResizeStart);
             resizer.addEventListener('touchstart', onResizeStart, {passive: false});
 
-            // Handle move (attached to document to catch movements outside element)
             const onMove = (e) => {
                 if (isDragging && draggedSignature === sigDiv) {
                     const dx = getClientX(e) - startX;
@@ -560,30 +878,33 @@
                     let newLeft = startLeft + dx;
                     let newTop = startTop + dy;
                     
-                    // Boundaries
-                    const containerRect = pdfContainer.getBoundingClientRect();
                     const sigWidth = parseFloat(sigDiv.style.width);
                     const sigHeight = parseFloat(sigDiv.style.height);
                     
-                    newLeft = Math.max(0, Math.min(newLeft, containerRect.width - sigWidth));
-                    newTop = Math.max(0, Math.min(newTop, containerRect.height - sigHeight));
+                    newLeft = Math.max(0, Math.min(newLeft, canvas.width - sigWidth));
+                    newTop = Math.max(0, Math.min(newTop, canvas.height - sigHeight));
 
                     sigDiv.style.left = `${newLeft}px`;
                     sigDiv.style.top = `${newTop}px`;
+                    updateSignatureRatios(sigDiv);
                 } 
                 else if (isResizing && resizingSignature === sigDiv) {
                     const dx = getClientX(e) - startX;
                     const dy = getClientY(e) - startY;
                     
-                    let newWidth = Math.max(50, startWidth + dx);
-                    let newHeight = Math.max(25, startHeight + dy);
+                    let newWidth = Math.max(40, Math.min(startWidth + dx, canvas.width - parseFloat(sigDiv.style.left)));
+                    let newHeight = Math.max(20, Math.min(startHeight + dy, canvas.height - parseFloat(sigDiv.style.top)));
 
                     sigDiv.style.width = `${newWidth}px`;
                     sigDiv.style.height = `${newHeight}px`;
+                    updateSignatureRatios(sigDiv);
                 }
             };
 
             const onUp = () => {
+                if (isDragging || isResizing) {
+                    updateSignatureRatios(sigDiv);
+                }
                 isDragging = false;
                 isResizing = false;
                 draggedSignature = null;
@@ -613,13 +934,20 @@
                 el.remove();
             }
             signatures = signatures.filter(sig => sig.id !== id);
-            activeSignatureId = null;
+            if (activeSignatureId === id) {
+                activeSignatureId = null;
+            }
         }
 
         function updateSignaturesVisibility() {
             signatures.forEach(sig => {
                 if (sig.page === pageNum) {
                     sig.element.style.display = 'block';
+                    // Reposition cleanly using stored ratios in case viewport changed
+                    sig.element.style.left = `${sig.xRatio * canvas.width}px`;
+                    sig.element.style.top = `${sig.yRatio * canvas.height}px`;
+                    sig.element.style.width = `${sig.wRatio * canvas.width}px`;
+                    sig.element.style.height = `${sig.hRatio * canvas.height}px`;
                 } else {
                     sig.element.style.display = 'none';
                 }
@@ -638,43 +966,44 @@
             }
         }, {passive: true});
 
+        // Keyboard shortcut (Delete / Backspace) to remove selected signature
+        document.addEventListener('keydown', (e) => {
+            if ((e.key === 'Delete' || e.key === 'Backspace') && activeSignatureId) {
+                // Ignore if user is typing in an input field
+                if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+                deleteSignature(activeSignatureId);
+            }
+        });
+
         // --- Export Logic using PDF-Lib ---
-        
         async function exportSignedPDF() {
             if (!currentPdfBytes) return;
             
+            if (signatures.length === 0) {
+                showToast("ກະລຸນາເພີ່ມລາຍເຊັນ ຫຼື ວັນທີກ່ອນດາວໂຫຼດ", "info");
+                return;
+            }
+
             showLoading("ກຳລັງສ້າງໄຟລ໌ PDF...");
             
             try {
-                // Load the existing PDF document
                 const pdfDocLib = await PDFLib.PDFDocument.load(currentPdfBytes);
                 const pages = pdfDocLib.getPages();
 
-                // Process each signature
                 for (const sig of signatures) {
-                    // Update state object with current DOM dimensions
-                    const el = sig.element;
-                    sig.x = parseFloat(el.style.left);
-                    sig.y = parseFloat(el.style.top);
-                    sig.width = parseFloat(el.style.width);
-                    sig.height = parseFloat(el.style.height);
-
-                    // Determine page (0-indexed in pdf-lib)
                     const targetPage = pages[sig.page - 1];
+                    if (!targetPage) continue;
+
                     const pageHeight = targetPage.getHeight();
                     const pageWidth = targetPage.getWidth();
 
-                    // Convert CSS coordinates (pixel based on current render scale) 
-                    // to PDF coordinates (points based on original PDF size).
-                    const scaleFactor = pdfViewport.scale; 
-                    
-                    // Calculate positions in PDF points
-                    const pdfX = sig.x / scaleFactor;
-                    const pdfY = pageHeight - ((sig.y + sig.height) / scaleFactor);
-                    const pdfWidth = sig.width / scaleFactor;
-                    const pdfHeight = sig.height / scaleFactor;
+                    // Calculate exact PDF points from normalized ratios (works across differing page sizes too)
+                    const pdfWidth = sig.wRatio * pageWidth;
+                    const pdfHeight = sig.hRatio * pageHeight;
+                    const pdfX = sig.xRatio * pageWidth;
+                    // PDF Y-axis starts from bottom-left
+                    const pdfY = pageHeight - (sig.yRatio * pageHeight) - pdfHeight;
 
-                    // Rasterize SVG or handle PNG/JPEG embedding
                     let imageToEmbed;
                     let imageSrc = sig.src;
 
@@ -688,139 +1017,128 @@
                         imageToEmbed = await pdfDocLib.embedJpg(imageSrc);
                     }
 
-                    // Draw image on page
                     targetPage.drawImage(imageToEmbed, {
                         x: pdfX,
                         y: pdfY,
                         width: pdfWidth,
-                        height: pdfHeight,
+                        height: pdfHeight
                     });
                 }
 
-                // Serialize the PDFDocument to bytes (a Uint8Array)
                 const pdfBytes = await pdfDocLib.save();
-
-                // Trigger download
-                const blob = new Blob([pdfBytes], { type: "application/pdf" });
-                const link = document.createElement('a');
-                link.href = window.URL.createObjectURL(blob);
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const url = URL.createObjectURL(blob);
                 
-                let exportName = "signed_document.pdf";
-                if (originalFileName) {
-                    exportName = originalFileName.replace(/\.pdf$/i, '') + "_Signed.pdf";
-                }
-                link.download = exportName;
+                const a = document.createElement('a');
+                a.href = url;
+                const cleanName = originalFileName.replace(/\.pdf$/i, '');
+                a.download = `${cleanName}_signed.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
                 
-                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
                 
-            } catch (error) {
-                console.error("Error exporting PDF:", error);
-                alert("ເກີດຂໍ້ຜິດພາດໃນການບັນທຶກ PDF. ກະລຸນາລອງໃໝ່.");
-            } finally {
                 hideLoading();
+                showToast("ບັນທຶກ ແລະ ດາວໂຫຼດເອກະສານສຳເລັດ!", "success");
+            } catch (err) {
+                console.error("Export Error:", err);
+                hideLoading();
+                showToast("ເກີດຂໍ້ຜິດພາດໃນການບັນທຶກ PDF", "error");
             }
         }
 
-        // --- File Input Handlers ---
+        // --- Event Listeners ---
         
+        // 1. PDF Upload
         uploadPdfInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            if (file && file.type === "application/pdf") {
-                originalFileName = file.name;
-                const reader = new FileReader();
-                reader.onload = function(ev) {
-                    currentPdfBytes = ev.target.result;
-                    loadPdf(new Uint8Array(currentPdfBytes));
-                };
-                reader.readAsArrayBuffer(file);
+            if (!file) return;
+
+            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+                showToast("ກະລຸນາເລືອກໄຟລ໌ PDF ເທົ່ານັ້ນ", "error");
+                return;
             }
+
+            originalFileName = file.name;
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                currentPdfBytes = ev.target.result;
+                loadPdf(currentPdfBytes);
+            };
+            reader.readAsArrayBuffer(file);
+            e.target.value = ''; // Allow re-selecting same file
         });
 
-        // Function to handle the image file upload
+        // 2. Pagination
+        prevPageBtn.addEventListener('click', showPrevPage);
+        nextPageBtn.addEventListener('click', showNextPage);
+
+        // 3. Upload New Signature & Background Removal Preview
+        addProvidedBtn.addEventListener('click', () => {
+            uploadSignatureInput.click();
+        });
+
         uploadSignatureInput.addEventListener('change', (e) => {
-             const file = e.target.files[0];
-             if (file && file.type.startsWith('image/')) {
-                 const reader = new FileReader();
-                 reader.onload = function(ev) {
-                     showLoading("ກຳລັງແຍກລາຍເຊັນ...");
-                     // Process the image to remove white background automatically
-                     processSignatureImage(ev.target.result, (processedDataUrl) => {
-                         hideLoading();
-                         // Show preview modal instead of directly adding to page
-                         tempSignatureSrc = processedDataUrl;
-                         document.getElementById('preview-img').src = tempSignatureSrc;
-                         document.getElementById('preview-modal').classList.remove('hidden');
-                     });
-                 };
-                 reader.readAsDataURL(file);
-             }
-             // Reset input so the same file can be selected again if needed
-             e.target.value = '';
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                const img = new Image();
+                img.onload = () => {
+                    rawUploadedImage = img;
+                    bgThresholdInput.value = 200;
+                    tempSignatureSrc = processSignatureTransparency(img, 200);
+                    previewImg.src = tempSignatureSrc;
+                    previewModal.classList.remove('hidden');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
         });
 
-        // Preview Modal Action Listeners
-        const closeModal = () => {
-            document.getElementById('preview-modal').classList.add('hidden');
+        bgThresholdInput.addEventListener('input', (e) => {
+            if (!rawUploadedImage) return;
+            const threshold = parseInt(e.target.value, 10);
+            tempSignatureSrc = processSignatureTransparency(rawUploadedImage, threshold);
+            previewImg.src = tempSignatureSrc;
+        });
+
+        const closePreviewModal = () => {
+            previewModal.classList.add('hidden');
+            rawUploadedImage = null;
             tempSignatureSrc = null;
         };
 
-        document.getElementById('close-modal-x').addEventListener('click', closeModal);
-        document.getElementById('cancel-preview-btn').addEventListener('click', closeModal);
-
-        document.getElementById('confirm-preview-btn').addEventListener('click', () => {
-            document.getElementById('preview-modal').classList.add('hidden');
+        confirmPreviewBtn.addEventListener('click', () => {
             if (tempSignatureSrc) {
-                userSignatureSrc = tempSignatureSrc;
-                
-                // ບັນທຶກລາຍເຊັນທີ່ລຶບພື້ນຫຼັງແລ້ວໄວ້ໃນ LocalStorage ຂອງບຣາວເຊີ
-                try {
-                    localStorage.setItem('saved_user_signature', userSignatureSrc);
-                } catch (e) {
-                    console.log("ບໍ່ສາມາດບັນທຶກລົງ LocalStorage ໄດ້");
-                }
-                
-                addSignatureToPage(userSignatureSrc);
+                // Maintain natural aspect ratio
+                const aspect = (rawUploadedImage && rawUploadedImage.naturalHeight) 
+                    ? rawUploadedImage.naturalWidth / rawUploadedImage.naturalHeight 
+                    : 2;
+                const width = 160;
+                const height = Math.max(30, Math.round(width / aspect));
+                addSignatureToPage(tempSignatureSrc, width, height);
             }
+            closePreviewModal();
         });
 
-        // --- Date Picker / Modal Logic ---
-        const openDateModal = () => {
-            if (pdfDoc === null) {
-                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
-                return;
-            }
-            
-            // Get current date dynamically (matches Jun 9, 2026)
-            const today = new Date();
-            const dd = String(today.getDate()).padStart(2, '0');
-            const mm = String(today.getMonth() + 1).padStart(2, '0');
-            const yyyy = today.getFullYear();
-            
-            const numericDate = `${dd}/${mm}/${yyyy}`;
-            
-            const laoMonths = [
-                "ມັງກອນ", "ກຸມພາ", "ມີນາ", "ເມສາ", "ພຶດສະພາ", "ມິຖຸນາ", 
-                "ກໍລະກົດ", "ສິງຫາ", "ກັນຍາ", "ຕຸລາ", "ພະຈິກ", "ທັນວາ"
-            ];
-            const textDate = `${dd} ${laoMonths[today.getMonth()]} ${yyyy}`;
-            
-            // Assign preset texts to buttons
-            btnFormatNum.textContent = numericDate;
-            btnFormatText.textContent = textDate;
-            
-            // Default value
-            dateInput.value = numericDate;
-            
+        cancelPreviewBtn.addEventListener('click', closePreviewModal);
+        closeModalX.addEventListener('click', closePreviewModal);
+
+        // 4. Use Embedded Signature
+        useEmbeddedBtn.addEventListener('click', () => {
+            addSignatureToPage(EMBEDDED_SIGNATURE, 170, 85);
+            showToast("ເພີ່ມລາຍເຊັນລົງໃນໜ້າເອກະສານແລ້ວ", "info");
+        });
+
+        // 5. Add Date Modal Controls
+        addDateBtn.addEventListener('click', () => {
             dateModal.classList.remove('hidden');
-        };
-
-        const closeDateModal = () => {
-            dateModal.classList.add('hidden');
-        };
-
-        addDateBtn.addEventListener('click', openDateModal);
-        closeDateModalX.addEventListener('click', closeDateModal);
-        cancelDateBtn.addEventListener('click', closeDateModal);
+            dateInput.focus();
+        });
 
         btnFormatNum.addEventListener('click', () => {
             dateInput.value = btnFormatNum.textContent.trim();
@@ -830,116 +1148,122 @@
             dateInput.value = btnFormatText.textContent.trim();
         });
 
+        const closeDateModal = () => {
+            dateModal.classList.add('hidden');
+        };
+
         confirmDateBtn.addEventListener('click', () => {
-            const dateValue = dateInput.value.trim();
-            if (dateValue) {
-                const dateSvg = generateDateSvg(dateValue);
-                addSignatureToPage(dateSvg);
-                closeDateModal();
+            const text = dateInput.value.trim();
+            if (!text) {
+                showToast("ກະລຸນາປ້ອນວັນທີ ຫຼື ຂໍ້ຄວາມ", "error");
+                return;
             }
+            const textMeta = { text, color: '#0f172a', bold: true, align: 'center' };
+            const rendered = generateTextSvg(text, textMeta);
+            const displayWidth = Math.min(canvas.width * 0.8, Math.max(130, rendered.width * 0.72));
+            const displayHeight = Math.max(36, rendered.height * 0.72);
+            addSignatureToPage(rendered.src, displayWidth, displayHeight, textMeta);
+            closeDateModal();
         });
 
-        // Function to make white background transparent
-        function processSignatureImage(imageSrc, callback) {
-            const img = new Image();
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                
-                // ປັບຂະໜາດຮູບລົງເພື່ອບໍ່ໃຫ້ໜັກເກີນໄປ ແລະ ສາມາດບັນທຶກລົງ LocalStorage ໄດ້
-                const MAX_WIDTH = 800;
-                let width = img.width;
-                let height = img.height;
-                
-                if (width > MAX_WIDTH) {
-                    height = Math.round((height * MAX_WIDTH) / width);
-                    width = MAX_WIDTH;
-                }
-                
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
-                
-                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const data = imageData.data;
-                
-                for (let i = 0; i < data.length; i += 4) {
-                    const r = data[i];
-                    const g = data[i+1];
-                    const b = data[i+2];
-                    
-                    // Convert to grayscale to check lightness
-                    const lightness = (r * 0.299 + g * 0.587 + b * 0.114);
-                    
-                    // Remove white background (make transparent if it's very light)
-                    if (lightness > 180) {
-                        // Smoothly transition edges based on lightness
-                        const alpha = Math.max(0, 255 - ((lightness - 180) * (255 / 75)));
-                        data[i+3] = alpha;
-                    }
-                }
-                
-                ctx.putImageData(imageData, 0, 0);
-                callback(canvas.toDataURL('image/png'));
+        cancelDateBtn.addEventListener('click', closeDateModal);
+        closeDateModalX.addEventListener('click', closeDateModal);
+
+        // 6. Add & Edit Custom Text Modal Controls
+        addTextBtn.addEventListener('click', () => {
+            editingSignatureId = null;
+            textModalTitle.innerHTML = '<i class="fa-solid fa-font text-indigo-600"></i> ເພີ່ມຂໍ້ຄວາມໃໝ່';
+            customTextInput.value = '';
+            selectedTextColor = '#0f172a';
+            selectedTextFont = "'Noto Sans Lao', 'Inter', sans-serif";
+            isTextBold = true;
+            textAlignSelect.value = 'center';
+            updateTextModalStyleUI();
+            textModal.classList.remove('hidden');
+            customTextInput.focus();
+        });
+
+        textFontSelect.addEventListener('change', (e) => {
+            selectedTextFont = e.target.value;
+            updateTextModalStyleUI();
+        });
+
+        colorSwatches.forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectedTextColor = btn.dataset.color;
+                updateTextModalStyleUI();
+            });
+        });
+
+        textColorPicker.addEventListener('input', (e) => {
+            selectedTextColor = e.target.value;
+            updateTextModalStyleUI();
+        });
+
+        toggleBoldBtn.addEventListener('click', () => {
+            isTextBold = !isTextBold;
+            updateTextModalStyleUI();
+        });
+
+        const closeTextModal = () => {
+            textModal.classList.add('hidden');
+            editingSignatureId = null;
+        };
+
+        confirmTextBtn.addEventListener('click', () => {
+            const text = customTextInput.value.trim();
+            if (!text) {
+                showToast("ກະລຸນາພິມຂໍ້ຄວາມກ່ອນບັນທຶກ", "error");
+                return;
+            }
+
+            const textMeta = {
+                text,
+                color: selectedTextColor,
+                bold: isTextBold,
+                align: textAlignSelect.value,
+                fontFamily: selectedTextFont
             };
-            img.src = imageSrc;
-        }
+            const rendered = generateTextSvg(text, textMeta);
+            const displayWidth = Math.min(canvas.width * 0.85, Math.max(120, rendered.width * 0.75));
+            const displayHeight = Math.max(36, rendered.height * 0.75);
 
-        addProvidedBtn.addEventListener('click', () => {
-            if(pdfDoc === null) {
-                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
-                return;
-            }
-            
-            uploadSignatureInput.click();
-        });
-
-        useEmbeddedBtn.addEventListener('click', () => {
-            if(pdfDoc === null) {
-                alert("ກະລຸນາອັບໂຫຼດເອກະສານ PDF ກ່ອນ");
-                return;
-            }
-            
-            // ກວດສອບເບິ່ງວ່າມີລາຍເຊັນທີ່ເຄີຍບັນທຶກໄວ້ໃນເຄື່ອງຫຼືບໍ່
-            const savedSignature = localStorage.getItem('saved_user_signature');
-            
-            if (savedSignature) {
-                // ໃຊ້ລາຍເຊັນທີ່ຜູ້ໃຊ້ອັບໂຫຼດແລະລຶບພື້ນຫຼັງແລ້ວ
-                addSignatureToPage(savedSignature);
+            if (editingSignatureId) {
+                // Update existing text/date overlay in place
+                const existing = signatures.find(s => s.id === editingSignatureId);
+                if (existing) {
+                    existing.src = rendered.src;
+                    existing.textMeta = textMeta;
+                    const imgEl = existing.element.querySelector('img');
+                    if (imgEl) imgEl.src = rendered.src;
+                    existing.element.style.width = `${displayWidth}px`;
+                    existing.element.style.height = `${displayHeight}px`;
+                    updateSignatureRatios(existing.element);
+                    showToast("ອັບເດດຂໍ້ຄວາມສຳເລັດແລ້ວ", "success");
+                }
             } else {
-                // ຖ້າຍັງບໍ່ເຄີຍອັບໂຫຼດ ໃຫ້ໃຊ້ລາຍເຊັນຕົວຢ່າງ
-                addSignatureToPage(EMBEDDED_SIGNATURE);
-                alert("ຍັງບໍ່ມີລາຍເຊັນຂອງທ່ານທີ່ບັນທຶກໄວ້.\n\nກະລຸນາກົດ 'ອັບໂຫຼດລາຍເຊັນໃໝ່' ແລ້ວເລືອກຮູບລາຍເຊັນຂອງທ່ານໃນຄັ້ງທຳອິດ ເພື່ອໃຫ້ລະບົບລຶບພື້ນຫຼັງ ແລະ ບັນທຶກໄວ້ໃຊ້ໃນຄັ້ງຕໍ່ໄປ.");
+                addSignatureToPage(rendered.src, displayWidth, displayHeight, textMeta);
+                showToast("ເພີ່ມຂໍ້ຄວາມລົງໃນເອກະສານແລ້ວ", "info");
             }
+
+            closeTextModal();
         });
 
-        // Button Listeners
-        prevPageBtn.addEventListener('click', showPrevPage);
-        nextPageBtn.addEventListener('click', showNextPage);
+        cancelTextBtn.addEventListener('click', closeTextModal);
+        closeTextModalX.addEventListener('click', closeTextModal);
+
+        // 7. Export Button
         exportBtn.addEventListener('click', exportSignedPDF);
 
-        // Utilities
-        function showLoading(text) {
-            loadingText.textContent = text;
-            loadingOverlay.classList.remove('hidden');
-        }
-
-        function hideLoading() {
-            loadingOverlay.classList.add('hidden');
-        }
-        
-        // Handle window resize to re-render PDF at correct scale
-        let resizeTimer;
+        // 8. Responsive Resize Handler
+        let resizeTimeout;
         window.addEventListener('resize', () => {
-            if (pdfDoc) {
-                clearTimeout(resizeTimer);
-                resizeTimer = setTimeout(() => {
-                    // Re-render current page to adjust scale
-                    renderPage(pageNum);
-                }, 200);
-            }
+            if (!pdfDoc) return;
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                queueRenderPage(pageNum);
+            }, 200);
         });
-
     </script>
 </body>
 </html>
